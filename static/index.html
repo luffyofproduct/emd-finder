@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EMD Finder</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <style>
+    main { max-width: 1100px; }
+    .tld-row { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+    .tld-row label { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+    #status-line { font-size: .9rem; color: var(--pico-muted-color); min-height: 1.4em; }
+    #counters { font-size: .9rem; }
+    .badge { padding: .1rem .5rem; border-radius: .75rem; font-size: .78rem; white-space: nowrap; }
+    .badge-exact { background: #2e7d32; color: #fff; }
+    .badge-partial { background: #f9a825; color: #000; }
+    .badge-related { background: #455a64; color: #fff; }
+    .avail-yes { color: #4caf50; font-weight: 700; }
+    .avail-no { color: var(--pico-muted-color); }
+    .avail-unknown { color: #f9a825; }
+    #results-table td, #results-table th { padding: .45rem .6rem; }
+    .register-btn { padding: .15rem .6rem; font-size: .8rem; margin: 0; display: inline-block; width: auto; }
+    .filters { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+    .filters label { margin: 0; display: inline-flex; align-items: center; gap: .4rem; }
+    .filters select { width: auto; margin: 0; padding: .2rem 2rem .2rem .6rem; }
+    .warnings { font-size: .85rem; color: #f9a825; }
+  </style>
+</head>
+<body>
+<main class="container">
+  <hgroup>
+    <h1>EMD Finder</h1>
+    <p>Discover exact &amp; partial match domain opportunities from seed keywords.<br>
+      <span id="ke-credits"></span>
+      <a href="#" id="ke-refresh" hidden title="Probes the live balance — costs 1 KE credit">refresh (1 credit)</a>
+      &nbsp;·&nbsp; <span id="serpapi-credits"></span></p>
+  </hgroup>
+
+  <form id="find-form">
+    <label for="topics">Seed keywords (one per line)</label>
+    <textarea id="topics" rows="4" placeholder="umrah hotels&#10;makkah hotels" required></textarea>
+
+    <div class="grid">
+      <label>Country (gl)
+        <input id="gl" value="us">
+      </label>
+      <label>Language (hl)
+        <input id="hl" value="en">
+      </label>
+      <label>Mode
+        <select id="mode">
+          <option value="simple" selected>Simple</option>
+          <option value="recursive">Recursive</option>
+        </select>
+      </label>
+      <label>Top keywords to check (by MSV)
+        <input id="max-keywords" type="number" value="200" min="1" max="2000">
+      </label>
+    </div>
+
+    <fieldset>
+      <legend>TLDs</legend>
+      <div class="tld-row">
+        <label><input type="checkbox" name="tld" value="com" checked> .com</label>
+        <label><input type="checkbox" name="tld" value="net"> .net</label>
+        <label><input type="checkbox" name="tld" value="org"> .org</label>
+        <label><input type="checkbox" name="tld" value="co"> .co</label>
+        <label><input type="checkbox" name="tld" value="io"> .io</label>
+        <label><input type="checkbox" name="tld" value="ai"> .ai</label>
+      </div>
+    </fieldset>
+
+    <label><input type="checkbox" id="exclude-informational" checked>
+      Exclude informational keywords (questions, how-tos, DIY, guides) — keeps only bottom-of-funnel terms</label>
+
+    <label><input type="checkbox" id="local-only">
+      Local keywords only — keep only keywords containing a city, state, metro, or "near me"</label>
+
+    <label><input type="checkbox" id="fetch-msv" checked>
+      Fetch MSV via Keywords Everywhere for all discovered keywords (1 credit each) — ranks them so only the most-searched get domain-checked</label>
+
+    <div class="grid">
+      <button type="submit" id="run-btn">Find domains</button>
+      <button type="button" id="cancel-btn" class="secondary" disabled>Cancel</button>
+    </div>
+  </form>
+
+  <section id="progress-section" hidden>
+    <progress id="progress-bar"></progress>
+    <p id="status-line"></p>
+    <p id="counters"></p>
+    <div id="warnings" class="warnings"></div>
+  </section>
+
+  <section id="results-section" hidden>
+    <h3>Results</h3>
+    <div class="filters">
+      <label>Availability
+        <select id="filter-available">
+          <option value="available" selected>Available only</option>
+          <option value="taken">Taken only</option>
+          <option value="unknown">Unknown only</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+      <label>Match
+        <select id="filter-match">
+          <option value="all" selected>All</option>
+          <option value="exact">Exact</option>
+          <option value="partial">Partial</option>
+          <option value="related">Related</option>
+        </select>
+      </label>
+      <span id="result-count"></span>
+      <a href="#" id="download-btn" role="button" class="outline register-btn">Download CSV</a>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="results-table">
+        <thead>
+          <tr><th>Domain</th><th>Keyword</th><th>MSV</th><th>CPC</th><th>Match</th><th>Availability</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+let jobId = null;
+let eventSource = null;
+let results = [];
+
+const $ = (id) => document.getElementById(id);
+
+async function loadCredits() {
+  try {
+    const d = await (await fetch('/api/ke/credits')).json();
+    if (!d.configured) {
+      $('ke-credits').textContent = 'KE: no API key — MSV will be blank';
+    } else if (d.credits != null) {
+      const asOf = d.ts ? ` (as of ${new Date(d.ts * 1000).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})})` : '';
+      $('ke-credits').textContent = `KE credits: ${d.credits.toLocaleString()}${asOf}`;
+    } else {
+      $('ke-credits').textContent = 'KE: configured — balance appears after first run';
+    }
+    $('ke-refresh').hidden = !d.configured;
+  } catch {}
+  try {
+    const resp = await fetch('/api/serpapi/account');
+    if (!resp.ok) throw new Error();
+    const s = await resp.json();
+    const left = s.total_searches_left ?? s.plan_searches_left ?? s.searches_left;
+    $('serpapi-credits').textContent = left != null
+      ? `SerpAPI searches left: ${left.toLocaleString()}` : 'SerpAPI: balance unavailable';
+  } catch {
+    $('serpapi-credits').textContent = 'SerpAPI: keyword-research app offline';
+  }
+}
+loadCredits();
+
+$('ke-refresh').addEventListener('click', async (e) => {
+  e.preventDefault();
+  $('ke-credits').textContent = 'KE: refreshing…';
+  try { await fetch('/api/ke/credits/refresh', {method: 'POST'}); } catch {}
+  loadCredits();
+});
+
+$('find-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const topics = $('topics').value.split('\n').map(t => t.trim()).filter(Boolean);
+  const tlds = [...document.querySelectorAll('input[name="tld"]:checked')].map(c => c.value);
+  if (!topics.length || !tlds.length) return;
+
+  $('run-btn').disabled = true;
+  $('cancel-btn').disabled = false;
+  $('progress-section').hidden = false;
+  $('results-section').hidden = true;
+  $('warnings').innerHTML = '';
+  $('counters').textContent = '';
+  $('status-line').textContent = 'Starting…';
+
+  const resp = await fetch('/api/find/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      topics,
+      gl: $('gl').value.trim() || 'us',
+      hl: $('hl').value.trim() || 'en',
+      mode: $('mode').value,
+      max_keywords: parseInt($('max-keywords').value) || 200,
+      tlds,
+      fetch_msv: $('fetch-msv').checked,
+      exclude_informational: $('exclude-informational').checked,
+      local_only: $('local-only').checked,
+    }),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    $('status-line').textContent = 'Error: ' + (err.detail || resp.statusText);
+    resetButtons();
+    return;
+  }
+  jobId = (await resp.json()).job_id;
+
+  eventSource = new EventSource(`/api/jobs/${jobId}/stream`);
+  eventSource.onmessage = (ev) => {
+    const event = JSON.parse(ev.data);
+    if (event.type === 'status') {
+      $('status-line').textContent = event.message;
+    } else if (event.type === 'progress') {
+      $('status-line').textContent = event.message;
+      if (event.stage === 'availability') {
+        $('counters').textContent = `Domains checked: ${event.done}/${event.total} · Available: ${event.available}`;
+      }
+    } else if (event.type === 'warning') {
+      $('warnings').innerHTML += `⚠ ${event.message}<br>`;
+    } else if (event.type === 'error') {
+      $('status-line').textContent = 'Error: ' + event.message;
+      closeStream();
+    } else if (event.type === 'cancelled') {
+      $('status-line').textContent = 'Cancelled.';
+      closeStream();
+      loadResults();
+    } else if (event.type === 'done') {
+      $('status-line').textContent = event.count != null
+        ? `Done — ${event.count} domains checked, ${event.available} available.`
+        : 'Done.';
+      closeStream();
+      loadResults();
+      loadCredits();
+    }
+  };
+  eventSource.onerror = () => { closeStream(); loadResults(); };
+});
+
+$('cancel-btn').addEventListener('click', () => {
+  if (jobId) fetch(`/api/jobs/${jobId}/cancel`, {method: 'POST'});
+});
+
+function closeStream() {
+  if (eventSource) { eventSource.close(); eventSource = null; }
+  resetButtons();
+}
+
+function resetButtons() {
+  $('run-btn').disabled = false;
+  $('cancel-btn').disabled = true;
+}
+
+async function loadResults() {
+  if (!jobId) return;
+  const resp = await fetch(`/api/jobs/${jobId}/result`);
+  if (resp.status === 202) return;  // still running
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    $('warnings').innerHTML += `⚠ Could not load results (HTTP ${resp.status}${err.detail ? ': ' + err.detail : ''}).<br>`;
+    return;
+  }
+  results = (await resp.json()).result || [];
+  if (results.length) {
+    $('results-section').hidden = false;
+    $('download-btn').href = `/api/jobs/${jobId}/download`;
+    renderTable();
+  } else {
+    $('warnings').innerHTML += '⚠ Job finished with no results.<br>';
+  }
+}
+
+function renderTable() {
+  const availFilter = $('filter-available').value;
+  const matchFilter = $('filter-match').value;
+  let rows = results.filter(r =>
+    (availFilter === 'all' || r.available === availFilter) &&
+    (matchFilter === 'all' || r.match === matchFilter));
+  // MSV descending, unknown volume last
+  rows.sort((a, b) => (b.msv ?? -1) - (a.msv ?? -1));
+
+  $('result-count').textContent = `${rows.length} domains`;
+  const tbody = $('results-table').querySelector('tbody');
+  tbody.innerHTML = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const avail = r.available === 'available'
+      ? '<span class="avail-yes">Available</span>'
+      : r.available === 'taken'
+        ? '<span class="avail-no">Taken</span>'
+        : '<span class="avail-unknown">Unknown</span>';
+    const register = r.available === 'available'
+      ? `<a href="${r.register_url}" target="_blank" role="button" class="register-btn">Register</a>`
+      : '';
+    const domainCell = r.available === 'taken'
+      ? `<a href="https://${r.domain}" target="_blank" title="Open the live site">${r.domain}</a>`
+      : r.domain;
+    tr.innerHTML = `
+      <td><strong>${domainCell}</strong></td>
+      <td>${r.keyword}</td>
+      <td>${r.msv != null ? r.msv.toLocaleString() : '—'}</td>
+      <td>${r.cpc != null ? '$' + r.cpc : '—'}</td>
+      <td><span class="badge badge-${r.match}">${r.match}</span></td>
+      <td>${avail}</td>
+      <td>${register}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+$('filter-available').addEventListener('change', renderTable);
+$('filter-match').addEventListener('change', renderTable);
+</script>
+</body>
+</html>
