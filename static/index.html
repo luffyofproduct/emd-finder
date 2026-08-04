@@ -70,6 +70,9 @@
       </div>
     </fieldset>
 
+    <label><input type="checkbox" id="exact-only">
+      Skip keyword discovery — check domain availability for <strong>only</strong> the exact keywords entered above</label>
+
     <label><input type="checkbox" id="exclude-informational" checked>
       Exclude informational keywords (questions, how-tos, DIY, guides) — keeps only bottom-of-funnel terms</label>
 
@@ -114,13 +117,27 @@
       <span id="result-count"></span>
       <a href="#" id="download-btn" role="button" class="outline register-btn">Download CSV</a>
     </div>
-    <div style="overflow-x:auto">
-      <table id="results-table">
-        <thead>
-          <tr><th>Domain</th><th>Keyword</th><th>MSV</th><th>CPC</th><th>Match</th><th>Availability</th><th></th></tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+    <div id="seed-block">
+      <h4>Your keywords</h4>
+      <div style="overflow-x:auto">
+        <table id="seed-table">
+          <thead>
+            <tr><th>Domain</th><th>Keyword</th><th>MSV</th><th>CPC</th><th>Match</th><th>Availability</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="disc-block">
+      <h4>Discovered keywords <small>(ordered by MSV)</small></h4>
+      <div style="overflow-x:auto">
+        <table id="results-table">
+          <thead>
+            <tr><th>Domain</th><th>Keyword</th><th>MSV</th><th>CPC</th><th>Match</th><th>Availability</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
   </section>
 </main>
@@ -192,6 +209,7 @@ $('find-form').addEventListener('submit', async (e) => {
       fetch_msv: $('fetch-msv').checked,
       exclude_informational: $('exclude-informational').checked,
       local_only: $('local-only').checked,
+      expand: !$('exact-only').checked,
     }),
   });
   if (!resp.ok) {
@@ -266,17 +284,8 @@ async function loadResults() {
   }
 }
 
-function renderTable() {
-  const availFilter = $('filter-available').value;
-  const matchFilter = $('filter-match').value;
-  let rows = results.filter(r =>
-    (availFilter === 'all' || r.available === availFilter) &&
-    (matchFilter === 'all' || r.match === matchFilter));
-  // MSV descending, unknown volume last
-  rows.sort((a, b) => (b.msv ?? -1) - (a.msv ?? -1));
-
-  $('result-count').textContent = `${rows.length} domains`;
-  const tbody = $('results-table').querySelector('tbody');
+function fillTable(tableEl, rows) {
+  const tbody = tableEl.querySelector('tbody');
   tbody.innerHTML = '';
   for (const r of rows) {
     const tr = document.createElement('tr');
@@ -301,6 +310,27 @@ function renderTable() {
       <td>${register}</td>`;
     tbody.appendChild(tr);
   }
+}
+
+function renderTable() {
+  const availFilter = $('filter-available').value;
+  const matchFilter = $('filter-match').value;
+  const pass = r =>
+    (availFilter === 'all' || r.available === availFilter) &&
+    (matchFilter === 'all' || r.match === matchFilter);
+
+  // Section 1: the exact keywords entered, in input order.
+  const seeds = results.filter(r => r.is_seed && pass(r))
+    .sort((a, b) => (a.seed_order ?? 0) - (b.seed_order ?? 0));
+  // Section 2: discovered keywords, ordered by MSV (unknown volume last).
+  const discovered = results.filter(r => !r.is_seed && pass(r))
+    .sort((a, b) => (b.msv ?? -1) - (a.msv ?? -1));
+
+  $('result-count').textContent = `${seeds.length + discovered.length} domains`;
+  fillTable($('seed-table'), seeds);
+  fillTable($('results-table'), discovered);
+  $('seed-block').hidden = seeds.length === 0;
+  $('disc-block').hidden = discovered.length === 0;
 }
 
 $('filter-available').addEventListener('change', renderTable);

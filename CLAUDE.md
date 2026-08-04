@@ -39,6 +39,19 @@ requirements.txt     — fastapi, uvicorn, requests, python-dotenv
 6. **Candidates** — each kept keyword is lowercased and stripped of non-alphanumerics (`best umrah hotels` → `bestumrahhotels`), deduped on the collapsed form, crossed with the selected TLDs. Skips collapsed names shorter than 3 or longer than 63 chars.
 7. **Availability** — per domain: Google DNS-over-HTTPS NS lookup (resolves ⇒ taken), else RDAP straight at the TLD's registry (endpoint resolved once from IANA's bootstrap file, `rdap.org` fallback for unmapped TLDs; 404 ⇒ available, 200 ⇒ taken, else unknown). Free, keyless, 8 threads, up to 3 retries on 429 honoring `Retry-After`.
 
+### Exact-list mode
+
+`expand: false` on `/api/find/start` (UI: "Skip keyword discovery" checkbox) skips
+step 1 entirely — only the exact seed list is checked. Filters no-op (seeds are
+exempt everywhere); MSV still respects its own toggle.
+
+### Results sections
+
+Every candidate carries `is_seed` / `seed_order`. The UI splits results into
+"Your keywords" (seeds, input order) and "Discovered keywords" (MSV descending);
+either section hides when empty. The CSV sorts seeds-first (input order), then
+discovered by available + MSV.
+
 ### Match classification (relative to the seed keywords)
 
 - `exact` — collapsed keyword equals a collapsed seed → true EMD for the seed

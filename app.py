@@ -110,6 +110,7 @@ class FindRequest(BaseModel):
     fetch_msv: bool = True
     exclude_informational: bool = True
     local_only: bool = False
+    expand: bool = True   # False = skip discovery, check the exact seed list only
 
 
 # --- API Routes ---
@@ -208,13 +209,19 @@ async def start_find(req: FindRequest):
             return _jobs.get(job_id, {}).get("cancelled", False)
 
         try:
-            # 1. Keyword discovery (delegated to the keyword-research app)
-            _push_event(job_id, {"type": "status", "stage": "discovery",
-                                 "message": "Discovering keywords via Google Suggest…"})
-            keywords = _run_discovery(job_id, req, should_cancel)
-            if should_cancel():
-                _finish_job(job_id, result=[])
-                return
+            # 1. Keyword discovery (delegated to the keyword-research app) —
+            #    skipped entirely in exact-list mode.
+            if req.expand:
+                _push_event(job_id, {"type": "status", "stage": "discovery",
+                                     "message": "Discovering keywords via Google Suggest…"})
+                keywords = _run_discovery(job_id, req, should_cancel)
+                if should_cancel():
+                    _finish_job(job_id, result=[])
+                    return
+            else:
+                keywords = []
+                _push_event(job_id, {"type": "status", "stage": "discovery",
+                                     "message": f"Discovery skipped — checking your exact list of {len(topics)} keywords."})
             # Seeds are always part of the pool — their own EMDs are the
             # headline opportunities and must survive the max_keywords cap.
             keywords = topics + [k for k in keywords if k not in topics]
@@ -299,11 +306,14 @@ async def start_find(req: FindRequest):
                 should_cancel=should_cancel,
             )
 
+            topic_order = {t: i for i, t in enumerate(topics)}
             for c in candidates:
                 v = vols.get(c["keyword"], {})
                 c["msv"] = v.get("vol")
                 c["cpc"] = v.get("cpc")
                 c["competition"] = v.get("competition")
+                c["is_seed"] = c["keyword"] in topic_order
+                c["seed_order"] = topic_order.get(c["keyword"])
                 c["register_url"] = f"https://www.namecheap.com/domains/registration/results/?domain={c['domain']}"
 
             available_count = sum(1 for c in candidates if c["available"] == "available")
@@ -381,7 +391,7 @@ async def get_result(job_id: str):
     return {"result": job.get("result", [])}
 
 
-CSV_COLUMNS = ["domain", "keyword", "match", "tld", "available", "msv", "cpc", "competition", "register_url"]
+CSV_COLUMNS = ["domain", "keyword", "match", "is_seed", "tld", "available", "msv", "cpc", "competition", "register_url"]
 
 
 @app.get("/api/jobs/{job_id}/download")
@@ -395,8 +405,13 @@ async def download_result(job_id: str, filename: str = "emd-results"):
     if not result:
         raise HTTPException(status_code=404, detail="No results to download.")
 
-    # Available first, then MSV descending
-    rows = sorted(result, key=lambda r: (r.get("available") != "available", -(r.get("msv") or 0)))
+    # Seed keywords first (input order), then discovered: available first, MSV descending
+    rows = sorted(result, key=lambda r: (
+        not r.get("is_seed"),
+        r.get("seed_order") if r.get("is_seed") else 0,
+        r.get("available") != "available",
+        -(r.get("msv") or 0),
+    ))
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
