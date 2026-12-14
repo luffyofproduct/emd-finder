@@ -97,10 +97,9 @@ US_STATES = {
 SAFE_STATE_ABBREVS = {"az", "ca", "ct", "dc", "fl", "ga", "il", "ky", "nc",
                       "nj", "nm", "nv", "ny", "pa", "sc", "tn", "tx", "ut", "wi", "wv"}
 
-# Metro nicknames and non-US places relevant to current projects — extend freely.
+# Metro nicknames the gazetteer misses — extend freely.
 EXTRA_PLACES = {"nyc", "socal", "norcal", "vegas", "philly", "dfw", "atl", "oc",
-                "bay area", "long island", "orange county", "makkah", "mecca",
-                "madinah", "medina", "jeddah", "riyadh"}
+                "bay area", "long island", "orange county"}
 
 # Gazetteer city names that are also ordinary words — too many false positives.
 CITY_STOPLIST = {"normal", "surprise", "independence", "enterprise", "liberty",
