@@ -1,20 +1,17 @@
 # emd-finder
 
-Internal web app that surfaces exact match domain (EMD) and partial match domain (PMD) opportunities: seed keywords → keyword discovery → collapse each keyword into a one-word domain candidate → check availability → attach monthly search volume → register link.
-
-For workspace-wide context (dir map, end-to-end content data flow), see `~/.claude/CLAUDE.md`.
+Web app that surfaces exact match domain (EMD) and partial match domain (PMD) opportunities: seed keywords → keyword discovery → collapse each keyword into a one-word domain candidate → check availability → attach monthly search volume → register link.
 
 ## Running the app
 
 ```bash
-cd /Users/tro/dev/emd-finder
 pip install -r requirements.txt        # first time only
 uvicorn app:app --port 6060 --reload
 ```
 
 Then open http://localhost:6060
 
-**Requires the keyword-research app running on port 7070** — keyword discovery is delegated to it (`POST /api/discover/start` etc.). Start it with `cd ~/dev/keyword-research && uvicorn app:app --port 7070`.
+**Requires the keyword-research app running on port 7070** — keyword discovery is delegated to it (`POST /api/discover/start` etc.). Start it with `uvicorn app:app --port 7070` in that app's folder.
 
 ## File structure
 
@@ -33,10 +30,10 @@ requirements.txt     — fastapi, uvicorn, requests, python-dotenv
 
 1. **Discovery** — proxied to keyword-research app; its SSE progress events are relayed into this app's job stream. Malformed Suggest artifacts (query fused with suggestion, e.g. `flooring laminate flooring` — detected by a repeated non-stopword token, with an exception for `wall to wall`-style idioms) are always dropped right after.
 2. **Intent filter** (on by default, UI toggle) — drops informational keywords before any credits are spent: leading question words (`what/how/can/is…`), trailing `?`, and phrases like `how to`, `diy`, `tutorial`, `guide`, `tips`, `ideas`, `meaning`, `reddit`. Word lists live in `domain_finder.py` (`INFO_LEAD_WORDS` / `INFO_PHRASES`). Seeds are exempt.
-3. **Local filter** (off by default, UI toggle) — keeps only keywords with a geographic signal: US city (gazetteer at `data/us_cities.txt`, GeoNames cities ≥15k population, minus `CITY_STOPLIST` ambiguous names), US state name, safe state abbreviation, metro nickname (`EXTRA_PLACES` — also holds Saudi cities for the Umrah project), or a "near me"-style phrase. Matches 1–3 word spans. Seeds are exempt.
+3. **Local filter** (off by default, UI toggle) — keeps only keywords with a geographic signal: US city (gazetteer at `data/us_cities.txt`, GeoNames cities ≥15k population, minus `CITY_STOPLIST` ambiguous names), US state name, safe state abbreviation, metro nickname (`EXTRA_PLACES`), or a "near me"-style phrase. Matches 1–3 word spans. Seeds are exempt.
 4. **Volume** — Keywords Everywhere API for **all** remaining keywords (1 credit/keyword, 100 keywords/request), served from the 30-day disk cache first (`.msv_cache.json`, keyed `country|keyword`) so repeat keywords cost nothing. Skipped with a warning if `KEYWORDS_EVERYWHERE_API_KEY` is unset.
 5. **Rank & cap** — keep the top `max_keywords` (UI field, default 200) by MSV; seeds always survive the cut. Without MSV data, falls back to discovery order.
-6. **Candidates** — each kept keyword is lowercased and stripped of non-alphanumerics (`best umrah hotels` → `bestumrahhotels`), deduped on the collapsed form, crossed with the selected TLDs. Skips collapsed names shorter than 3 or longer than 63 chars.
+6. **Candidates** — each kept keyword is lowercased and stripped of non-alphanumerics (`best laminate flooring` → `bestlaminateflooring`), deduped on the collapsed form, crossed with the selected TLDs. Skips collapsed names shorter than 3 or longer than 63 chars.
 7. **Availability** — per domain: Google DNS-over-HTTPS NS lookup (resolves ⇒ taken), else RDAP straight at the TLD's registry (endpoint resolved once from IANA's bootstrap file, `rdap.org` fallback for unmapped TLDs; 404 ⇒ available, 200 ⇒ taken, else unknown). Free, keyless, 8 threads, up to 3 retries on 429 honoring `Retry-After`.
 
 ### Exact-list mode
@@ -55,7 +52,7 @@ discovered by available + MSV.
 ### Match classification (relative to the seed keywords)
 
 - `exact` — collapsed keyword equals a collapsed seed → true EMD for the seed
-- `partial` — collapsed keyword *contains* a seed (`cheapumrahhotels` ⊃ `umrahhotels`) → PMD
+- `partial` — collapsed keyword *contains* a seed (`cheaplaminateflooring` ⊃ `laminateflooring`) → PMD
 - `related` — suggest-discovered keyword that doesn't contain any seed (still an EMD for *its own* keyword)
 
 ## API routes
@@ -104,9 +101,7 @@ Results table (sorted MSV desc, nulls last): Domain | Keyword | MSV | CPC | Matc
 
 ## Environment
 
-- Python venv: `~/virtualenvs/emd-finder` (already on PATH; has fastapi/uvicorn/requests/dotenv/beautifulsoup4).
 - API keys in local `.env` (present, not committed anywhere): `KEYWORDS_EVERYWHERE_API_KEY`, `KEYWORD_RESEARCH_URL` (default `http://localhost:7070`). SerpAPI's key lives in keyword-research's own `.env`; this app only proxies.
-- **Not a git repo yet** (as of 2026-07-31); siblings live on private GitHub (`luffyofproduct/*`) — init + first commit is pending user go-ahead.
 
 ## Project scope
 

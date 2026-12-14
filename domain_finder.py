@@ -154,7 +154,7 @@ def is_informational(keyword: str) -> bool:
 
 
 def collapse(text: str) -> str:
-    """'best umrah hotels' -> 'bestumrahhotels'"""
+    """'best laminate flooring' -> 'bestlaminateflooring'"""
     return _collapse_re.sub("", text.lower())
 
 

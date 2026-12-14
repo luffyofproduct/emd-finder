@@ -160,7 +160,7 @@ def _run_discovery(job_id: str, req: FindRequest, should_cancel) -> List[str]:
     except requests.ConnectionError:
         raise RuntimeError(
             f"Cannot reach the keyword-research app at {KR_URL}. "
-            "Start it with: cd ~/dev/keyword-research && uvicorn app:app --port 7070"
+            "Start it with: uvicorn app:app --port 7070 (in the keyword-research app)"
         )
     kr_job = resp.json()["job_id"]
 
