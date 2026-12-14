@@ -2,7 +2,7 @@
 
 A small web app that finds exact-match domain (EMD) and partial-match domain (PMD) opportunities: give it seed keywords and it returns the keyword domains that are still available, ranked by how many people search for the keyword each month.
 
-![The emd-finder pipeline: you enter seed keywords, TLDs and filters; six steps (discover, filter, volume, rank, candidates, availability) lead to a results table, a CSV and register links, and you register the domain.](docs/pipeline.png)
+![The emd-finder pipeline: you enter seed keywords, TLDs and filters; six steps (discover, filter, volume, rank, candidates, availability) lead to a results table, a CSV and register links, and you register the domain.](docs/pipeline-diagram.png)
 
 ## How it works
 
