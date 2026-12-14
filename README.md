@@ -8,7 +8,7 @@ A small web app that finds exact-match domain (EMD) and partial-match domain (PM
 2. **Filter**: drops informational queries (`how to`, `what is`, `tips`) before any credits are spent, and can keep only keywords with a local signal, such as a US city, a state or "near me".
 3. **Volume**: fetches monthly search volume from Keywords Everywhere, with a 30-day disk cache so a keyword is never paid for twice.
 4. **Rank**: keeps the most-searched keywords. Your own seeds always survive the cut.
-5. **Candidates**: collapses each keyword into a domain name (`best umrah hotels` → `bestumrahhotels`) and crosses it with the TLDs you picked.
+5. **Candidates**: collapses each keyword into a domain name (`best laminate flooring` → `bestlaminateflooring`) and crosses it with the TLDs you picked.
 6. **Availability**: checks each domain with a DNS lookup, then RDAP straight at the TLD's registry. Free and keyless.
 
 Each result is marked `exact` (the domain is your seed), `partial` (it contains your seed) or `related`, and available domains get a register link. Results download as CSV.
